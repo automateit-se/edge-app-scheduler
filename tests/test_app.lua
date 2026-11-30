@@ -237,5 +237,23 @@ check("the status function is created once, with its states", function()
   eq(sim.api[1], "GET /api/v2/schedule/1001?executor=automateit")
 end)
 
+check("the gateway's time on request: the clock, the zone, summer time and the trust", function()
+  local _, _, sim = S.load_app({ now = M.utc(2026, 7, 1, 10, 0), files = SYNCED, schedules = {} })
+  sim.start()
+  sim.clear()
+  sim.handlers["cmd/automateit/scheduler/time"]("cmd/automateit/scheduler/time", '{"value":1,"msg":"q7;x"}')
+  local a = sim.published[#sim.published]
+  eq(a.topic, "obj/automateit/scheduler/time")
+  eq(a.retain, false)
+  eq(a.payload.value, M.utc(2026, 7, 1, 10, 0) + 0.25, "milliseconds")
+  eq(a.payload.msg, "q7x;Europe/Stockholm;120;1;1;synced;Tiden är synkad (NTP)")
+  -- winter, the time not known
+  local _, _, sim2 = S.load_app({ now = M.utc(2026, 12, 2, 10, 0), files = {}, schedules = {} })
+  sim2.start()
+  sim2.handlers["cmd/automateit/scheduler/time"]("cmd/automateit/scheduler/time", "{}")
+  local b = sim2.published[#sim2.published].payload.msg
+  eq(b, ";Europe/Stockholm;60;0;0;unknown;Väntar på att tiden synkas")
+end)
+
 print(string.format("%d tests, %d failed", count, failures))
 os.exit(failures == 0 and 0 or 1)

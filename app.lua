@@ -13,11 +13,14 @@
 -- shows: 0 running, 1 paused (time not known), 2 running from the saved copy (IoT Open cannot be reached).
 
 local M = {}
-M.VERSION = "0.1.0"
+M.VERSION = "0.2.0"
 M.EXECUTOR = "automateit"
 local FLOOR = 1767225600 -- 2026-01-01: a clock before this has not been set
 local STATUS_TOPIC = "obj/automateit/scheduler/status"
 local STATUS_TYPE = "scheduler_status"
+-- asking the gateway's time (the dashboard's schedule widget): a question on TIME_ASK, the answer on TIME_REPLY
+local TIME_ASK = "cmd/automateit/scheduler/time"
+local TIME_REPLY = "obj/automateit/scheduler/time"
 local CATCH_UP = 15 -- minutes run late after a stall; a longer gap restores the state instead
 local LOOK_BACK = 8 * 24 * 60 -- minutes searched for the value that applies now (a week and a day)
 
@@ -342,6 +345,20 @@ function M.step(now, t)
   if L > last then state.last = L end
 end
 
+--- Answers a question about the gateway's time: value = the clock now (unix seconds, with milliseconds), msg =
+--- "<question id>;<zone>;<offset minutes>;<summer time 1/0>;<trusted 1/0>;<clock state>;<clock text>". Not retained,
+--- so an answer is always fresh.
+function M.answerTime(payload, now)
+  local d = decode(payload)
+  local id = type(d) == "table" and tostring(d.msg or ""):gsub(";", "") or ""
+  local whole = math.floor(now)
+  local off = M.offset(state.zone, whole)
+  local std = (M.ZONES[state.zone] or M.ZONES.UTC)[1]
+  local msg = table.concat({ id, state.zone, tostring(off), off ~= std and "1" or "0", state.trusted and "1" or "0",
+    state.clock, state.clockText }, ";")
+  mq:pub(TIME_REPLY, json:encode({ value = now, msg = msg, timestamp = whole }), false, 0)
+end
+
 --- Keeps the latest time on disk: a clock that later goes back before it is not trusted.
 function M.persist(now)
   if state.dir and state.trusted then writefile(state.dir .. "/clock.json", json:encode({ time = now })) end
@@ -378,6 +395,11 @@ end
 function onStart()
   local now = os.time()
   M.init(now)
+  mq:sub(TIME_ASK, 0)
+  mq:bind(TIME_ASK, function(_, payload)
+    local exact = edge and edge.time and edge:time() / 1000 or os.time()
+    M.answerTime(payload, exact)
+  end)
   mq:sub("evt/schedule/updated", 0)
   mq:bind("evt/schedule/updated", function() M.reload(os.time()) end)
   -- the bridge to IoT Open: when it is back, what changed meanwhile is read

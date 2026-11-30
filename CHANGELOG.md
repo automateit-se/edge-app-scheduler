@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Answers a question about its time on `cmd/automateit/scheduler/time`, on `obj/automateit/scheduler/time`: the clock
+  with milliseconds, the time zone and offset, summer time, and whether and why the clock is trusted (for the
+  dashboard's *Gatewayens tid*)
+
 ## 0.1.0
 
 - Runs IoT Open schedules with the executor `automateit` on the edge client, in local time with the EU's summer and

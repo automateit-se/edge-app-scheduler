@@ -125,7 +125,7 @@ function S.load_app(opts)
     cfg = opts.cfg or {},
     app = { id = 7, installation_id = 1001, name = "Schemaläggare" },
     json = S.json, lynx = lynx, mq = mq, timer = timer, io = io_fake, os = os_fake,
-    edge = { tick = function() return sim.tick * 1000 end },
+    edge = { tick = function() return sim.tick * 1000 end, time = function() return sim.clock * 1000 + 250 end },
     log = { i = logger("I"), e = logger("E"), d = logger("D") },
   }, { __index = _G })
   local M = assert(loadfile("app.lua", "t", env))()
