@@ -1,0 +1,11 @@
+{
+  "name": "Schemaläggare",
+  "category": "automation",
+  "short_description": "Kör scheman på gatewayen i lokal tid, med sommar- och vintertid, och även utan internet. Pausar scheman när klockan inte går att lita på.",
+  "tags": [
+    "iotopen-edge-app",
+    "schedule",
+    "scheduler",
+    "automation"
+  ]
+}

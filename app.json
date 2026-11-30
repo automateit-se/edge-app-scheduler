@@ -1,0 +1,51 @@
+{
+  "author": "AutomateIT",
+  "license": "MIT",
+  "input": {
+    "timezone": {
+      "type": "option",
+      "name": "Tidszon",
+      "description": "Scheman körs i den här tidszonen, med sommar- och vintertid. Automatiskt = edge-klientens tidszon (Europe/Stockholm om den saknas).",
+      "values": {
+        "auto": "Automatiskt",
+        "Europe/Stockholm": "Sverige (Europe/Stockholm)",
+        "Europe/Oslo": "Norge (Europe/Oslo)",
+        "Europe/Copenhagen": "Danmark (Europe/Copenhagen)",
+        "Europe/Helsinki": "Finland (Europe/Helsinki)",
+        "Europe/Berlin": "Tyskland (Europe/Berlin)",
+        "Europe/London": "Storbritannien (Europe/London)",
+        "UTC": "UTC, ingen sommartid"
+      },
+      "default": "auto"
+    },
+    "clock": {
+      "type": "option",
+      "name": "När klockan går att lita på",
+      "description": "En gateway utan batteriklocka (RTC) som startar om utan internet vet inte vad klockan är förrän den har synkat. Så länge pausas scheman, hellre än att de körs vid fel tid.",
+      "values": {
+        "auto": "När tiden är synkad (NTP) eller kommer från gatewayens klocka (RTC)",
+        "ntp": "Bara när tiden är synkad (NTP)",
+        "always": "Alltid, om klockan är ställd"
+      },
+      "default": "auto"
+    },
+    "restore": {
+      "type": "option",
+      "name": "Återställ läget",
+      "description": "När appen startar, när tiden blir känd och när ett schema ändras skickas det värde som gäller just nu (det senaste schemat före nu). Då blir det rätt även efter ett strömavbrott.",
+      "values": {
+        "on": "Ja",
+        "off": "Nej, bara vid schemats tider"
+      },
+      "default": "on"
+    }
+  },
+  "guide": [
+    {
+      "id": "basic",
+      "title": "Inställningar",
+      "description": "Appen kör scheman med exekutorn automateit på installationen, i lokal tid och även utan internet. Scheman skapas i dashboardens schemawidget eller i IoT Open.",
+      "input_fields": ["timezone", "clock", "restore"]
+    }
+  ]
+}
