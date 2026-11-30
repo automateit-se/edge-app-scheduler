@@ -5,7 +5,7 @@
 -- not run "edge_client" schedules at all. This app runs the schedules whose executor is "automateit":
 --   - in the installation's local time, with the EU's summer time rules (02:00 stays 02:00 all year)
 --   - from a copy on the gateway, so they run without internet; read again when IoT Open says they changed
---     (evt/schedule/updated), when the connection comes back, and every 15 minutes
+--     (evt/schedule/updated), and when the connection comes back (events sent while offline are not kept)
 --   - only while the clock can be trusted: a gateway without a battery-backed clock (RTC) that restarts without
 --     internet does not know the time until it has synced, and a schedule run at the wrong time is worse than one
 --     not run. When the time becomes known, every topic gets the value that applies now ("restore").
@@ -392,7 +392,6 @@ function onStart()
   M.step(now, tick())
   M.report(now)
   every(1, function() M.step(os.time(), tick()) end)
-  every(900, function() M.reload(os.time()) end)
   every(300, function() M.persist(os.time()) end)
   log.i("scheduler %s started: executor %s, time zone %s, installation %d", M.VERSION, M.EXECUTOR, state.zone, state.iid)
 end

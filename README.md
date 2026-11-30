@@ -23,8 +23,9 @@ accepted.
 ## What it does
 
 - Reads the installation's schedules with executor `automateit` and keeps a copy on the gateway. They are read again
-  when IoT Open says they changed (`evt/schedule/updated`), when the connection to IoT Open comes back, and every
-  15 minutes. Without an answer, the copy is used.
+  when IoT Open says they changed (`evt/schedule/updated`, sent within a second of a schedule being created, changed
+  or removed), and once when the connection to IoT Open comes back, since events sent while the gateway was offline
+  are not kept. Nothing is polled. Without an answer, the copy is used.
 - Runs them in the chosen time zone. A schedule at 02:30 on the night summer time starts (when 02:00-02:59 does not
   exist) runs at 03:00, and on the night it ends (when 02:00-02:59 happens twice) it runs once.
 - Publishes `{"value": <value>, "msg": "Schema", "timestamp": <unix time>}` on the schedule's topic on the edge
