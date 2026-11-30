@@ -47,7 +47,7 @@ clock:
 |---|---|
 | synced with NTP (`/run/systemd/timesync/synchronized`, systemd-timesyncd) | yes |
 | set from a battery-backed clock (RTC) when the gateway started (`/sys/class/rtc/rtc0/hctosys` = 1), e.g. a Raspberry Pi 5 with the RTC battery | yes (*automatiskt*) |
-| has run evenly since it was trusted | yes |
+| has run evenly since it was trusted (checked every second: a clock that goes back, or forward more than an hour, has jumped) | yes |
 | not set (before 2026), or earlier than this app last saw it | no, until it is synced |
 | neither: a gateway without RTC that restarted without internet | no, until it is synced |
 

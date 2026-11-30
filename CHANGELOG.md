@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- The gateway's time on request was a thousand times too small on gateways where `edge:time()` gives seconds (it is
+  documented as milliseconds): the dashboard showed a difference of some 57 years. The clock is now `os.time()`, with
+  milliseconds from `edge:time()` only when it agrees
+- At start the status said *Pausad* for a moment before the clock had been checked, and IoT Open kept that report
+  because the next one had the same timestamp. The status is now reported once the schedules are read and the clock is
+  checked, only when it changes, and never twice with the same second
+- Whether the clock runs evenly no longer uses `edge:tick()`: a clock that goes back, or forward more than an hour,
+  between the app's one-second steps has jumped
+
 ## 0.2.0
 
 - Answers a question about its time on `cmd/automateit/scheduler/time`, on `obj/automateit/scheduler/time`: the clock
