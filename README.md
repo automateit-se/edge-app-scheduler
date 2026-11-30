@@ -72,6 +72,21 @@ and publishes on it, retained:
 
 The dashboard's schedule widget shows it.
 
+## The gateway's time, on request
+
+The dashboard's schedule widget can ask the app for its clock (*Gatewayens tid*). The question is any message on
+`cmd/automateit/scheduler/time` (its `msg` is an id that the answer repeats); the answer comes at once on
+`obj/automateit/scheduler/time`, not retained:
+
+```json
+{ "value": 1796063527.25, "timestamp": 1796063527,
+  "msg": "<id>;Europe/Stockholm;60;0;1;synced;Tiden är synkad (NTP)" }
+```
+
+`value` is the gateway's clock in unix seconds with milliseconds, and `msg` is the id, the time zone, its offset from
+UTC in minutes, summer time (1/0), whether the clock is trusted (1/0), how (`synced`, `rtc`, `continuing`, `manual`,
+`unknown`) and that in words.
+
 ## Schedules
 
 An IoT Open schedule is one value for one topic at one time (cron fields). On at 06:30 and off at 22:00 are two
@@ -105,7 +120,7 @@ lua5.3 tests/test_app.lua
 
 The tests run `app.lua` in a simulated edge client (`tests/sim.lua`): time zones and summer time, cron fields, the
 night summer and winter time start, a stall, the clock (NTP, RTC, not set, earlier than the last run), the saved copy
-without IoT Open, and restoring. All ids and topics in them are made up.
+without IoT Open, restoring, and the answer about the gateway's time. All ids and topics in them are made up.
 
 ## License
 
