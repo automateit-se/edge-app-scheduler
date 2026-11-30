@@ -212,7 +212,7 @@ check("a changed schedule restores its topic only; an unchanged reload sends not
   sim.start()
   sim.clear()
   sim.handlers["evt/schedule/updated"]("evt/schedule/updated", "{}")
-  eq(#sim.published, 1, "only the status")
+  eq(#sim.published, 0, "nothing: no value and no new status")
   list[1] = sched(10, { minute = "30", hour = "6", day_of_week = "1-5" }, 22)
   list[2] = sched(11, { minute = "0", hour = "18", day_of_week = "*" }, 19)
   sim.clear()
@@ -253,6 +253,54 @@ check("the gateway's time on request: the clock, the zone, summer time and the t
   sim2.handlers["cmd/automateit/scheduler/time"]("cmd/automateit/scheduler/time", "{}")
   local b = sim2.published[#sim2.published].payload.msg
   eq(b, ";Europe/Stockholm;60;0;0;unknown;Väntar på att tiden synkas")
+end)
+
+check("exact time: edge:time() in milliseconds, seconds or anything else", function()
+  local now = 1796064861
+  eq(M.exactTime(now, now * 1000 + 250), now + 0.25, "milliseconds")
+  eq(M.exactTime(now, now + 0.25), now + 0.25, "seconds (seen on a gateway)")
+  eq(M.exactTime(now, (now + 0.5) * 1000000), now + 0.5, "microseconds")
+  eq(M.exactTime(now, 12345), now, "something else: os.time()")
+  eq(M.exactTime(now, "x"), now)
+end)
+
+check("the gateway's time when edge:time() gives seconds", function()
+  local _, env, sim = S.load_app({ now = M.utc(2026, 12, 2, 18, 54), files = SYNCED, schedules = {} })
+  env.edge.time = function() return sim.clock + 0.5 end
+  sim.start()
+  sim.handlers["cmd/automateit/scheduler/time"]("cmd/automateit/scheduler/time", '{"msg":"q"}')
+  eq(sim.published[#sim.published].payload.value, M.utc(2026, 12, 2, 18, 54) + 0.5)
+end)
+
+check("at start the status is reported once the clock is checked: no paused before running", function()
+  local _, _, sim = S.load_app({ now = stockholm(2026, 12, 2, 12, 0), files = SYNCED, schedules = { WEEKDAYS } })
+  sim.start()
+  local values, stamps = {}, {}
+  for _, p in ipairs(sim.published) do
+    if p.topic == "obj/automateit/scheduler/status" then values[#values + 1] = p.payload.value stamps[#stamps + 1] = p.payload.timestamp end
+  end
+  same(values, { 0 }, "one report, running")
+  -- a later change within the same second gets the next second, so IoT Open keeps it
+  sim.schedules = function() error("no connection") end
+  sim.handlers["evt/schedule/updated"]("evt/schedule/updated", "{}")
+  eq(sim.status().payload.value, 2)
+  eq(sim.status().payload.timestamp, stamps[1] + 1)
+  -- nothing new to say: nothing is sent
+  local n = #sim.published
+  sim.advance(1)
+  eq(#sim.published, n)
+end)
+
+check("a clock that jumps back, without NTP, is not trusted any more", function()
+  local files = { ["/run/systemd/timesync/synchronized"] = "" }
+  local _, _, sim = S.load_app({ now = stockholm(2026, 12, 2, 12, 0), files = files, schedules = { WEEKDAYS } })
+  sim.start()
+  eq(sim.status().payload.value, 0)
+  files["/run/systemd/timesync/synchronized"] = nil
+  sim.advance(1)
+  eq(sim.status().payload.value, 0, "continuing")
+  sim.advance(-600)
+  eq(sim.status().payload.value, 1, "went back 10 minutes")
 end)
 
 print(string.format("%d tests, %d failed", count, failures))

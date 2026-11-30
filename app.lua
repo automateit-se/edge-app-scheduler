@@ -13,7 +13,7 @@
 -- shows: 0 running, 1 paused (time not known), 2 running from the saved copy (IoT Open cannot be reached).
 
 local M = {}
-M.VERSION = "0.2.0"
+M.VERSION = "0.2.1"
 M.EXECUTOR = "automateit"
 local FLOOR = 1767225600 -- 2026-01-01: a clock before this has not been set
 local STATUS_TOPIC = "obj/automateit/scheduler/status"
@@ -189,7 +189,7 @@ local state = {
   source = "none", -- "iotopen" (read now), "saved" (the copy on disk), "none"
   last = nil, -- the latest local minute processed
   trusted = false, clock = "unknown", clockText = "",
-  t0 = nil, tick0 = nil, saved = nil,
+  t0 = nil, saved = nil, checked = false, reported = nil,
   statusFn = nil, sent = 0,
 }
 M.state = state
@@ -217,7 +217,19 @@ local function decode(s)
   return ok and v or nil
 end
 
-local function tick() return (edge and edge.tick and edge:tick() or os.time() * 1000) / 1000 end
+--- The clock now in unix seconds, with milliseconds when edge:time() gives them. Documented as milliseconds, it has
+--- been seen giving seconds: whatever it gives is used only when it agrees with os.time() to within a few seconds.
+function M.exactTime(now, e)
+  now = now or os.time()
+  if e == nil and edge and edge.time then e = edge:time() end
+  e = tonumber(e)
+  if not e then return now end
+  for _, scale in ipairs({ 1000, 1, 1000000 }) do -- ms, s, us
+    local t = e / scale
+    if math.abs(t - now) < 5 then return t end
+  end
+  return now
+end
 
 --- Publishes a value on the edge client's broker; the bridge carries set/ topics on to IoT Open.
 local function send(topic, value, now)
@@ -242,15 +254,22 @@ local function statusFunction()
   return state.statusFn
 end
 
---- Reports what the app does: value 0/1/2 and a text, retained so the dashboard has it at once.
+--- Reports what the app does: value 0/1/2 and a text, retained so the dashboard has it at once. Not before the clock
+--- has been checked (a "paused" before that would be wrong), not when nothing changed, and never two reports with the
+--- same second: IoT Open keeps the first of two values with the same timestamp.
 function M.report(now)
+  if not state.checked then return end
   local value = (not state.trusted) and 1 or (state.source ~= "iotopen" and 2 or 0)
   local count = #state.list
   local msg = string.format("%s · %d %s · %s", state.clockText, count, count == 1 and "schema" or "scheman", state.zone)
   if state.source == "saved" then msg = msg .. " · IoT Open nås inte, sparade scheman används" end
   if state.source == "none" then msg = msg .. " · inga scheman lästa än" end
+  local last = state.reported
+  if last and last.value == value and last.msg == msg then return end
+  local ts = math.max(math.floor(now), last and last.ts + 1 or 0)
   pcall(statusFunction)
-  mq:pub(STATUS_TOPIC, json:encode({ value = value, msg = msg, timestamp = now }), true, 0)
+  mq:pub(STATUS_TOPIC, json:encode({ value = value, msg = msg, timestamp = ts }), true, 0)
+  state.reported = { value = value, msg = msg, ts = ts }
 end
 
 --- Sends the value that applies now for the given topics (all when nil).
@@ -302,14 +321,19 @@ function M.reload(now)
 end
 
 --- Checks the clock: when it becomes trusted, every topic gets the value that applies now.
-function M.checkClock(now, t)
+function M.checkClock(now)
   local synced = readfile("/run/systemd/timesync/synchronized") ~= nil
   local rtc = (readfile("/sys/class/rtc/rtc0/hctosys") or ""):match("^%s*1") ~= nil
-  -- a clock that jumps (set by hand, or by NTP) is not "continuing": it is trusted again only when synced
-  local even = state.t0 and math.abs((now - state.t0) - (t - state.tick0)) < 5
+  -- this runs every second: a clock that went back, or forward more than an hour, has jumped (set by hand, or a
+  -- long stall) and is not "continuing"; it is trusted again when synced. (edge:tick() is not used: its unit is not
+  -- what the documentation says either.)
+  local delta = state.t0 and now - state.t0
+  local even = delta ~= nil and delta >= -2 and delta <= 3600
   local ok, why, text = M.clockState({ now = now, mode = setting("clock", "auto"), synced = synced, rtc = rtc,
     trusted = state.trusted and even, saved = state.saved })
-  state.t0, state.tick0 = now, t
+  state.t0 = now
+  local first = not state.checked
+  state.checked = true
   local was = state.trusted
   state.trusted, state.clock, state.clockText = ok, why, text
   if ok and not was then
@@ -320,12 +344,17 @@ function M.checkClock(now, t)
   elseif was and not ok then
     log.e("time is not known any more: %s", text)
     M.report(now)
+  elseif first then
+    log.i("time is not known yet: %s", text)
+    M.report(now)
+  elseif ok then
+    M.report(now) -- e.g. synced -> continuing: the text changes
   end
 end
 
 --- Runs every second: the minutes that passed since the last run (a short stall is caught up, a long gap restores).
-function M.step(now, t)
-  M.checkClock(now, t or tick())
+function M.step(now)
+  M.checkClock(now)
   if not state.trusted then return end
   local L = M.localMinute(state.zone, now)
   local last = state.last or L
@@ -397,8 +426,7 @@ function onStart()
   M.init(now)
   mq:sub(TIME_ASK, 0)
   mq:bind(TIME_ASK, function(_, payload)
-    local exact = edge and edge.time and edge:time() / 1000 or os.time()
-    M.answerTime(payload, exact)
+    M.answerTime(payload, M.exactTime(os.time()))
   end)
   mq:sub("evt/schedule/updated", 0)
   mq:bind("evt/schedule/updated", function() M.reload(os.time()) end)
@@ -410,10 +438,11 @@ function onStart()
     local v = type(d) == "table" and d.value or tonumber(payload)
     if tonumber(v) == 1 then M.reload(os.time()) end
   end)
+  -- the schedules first, then the clock: the status is reported once both are known (not "paused" or "saved" for a
+  -- moment at start), and the restore uses the schedules just read
   M.reload(now)
-  M.step(now, tick())
-  M.report(now)
-  every(1, function() M.step(os.time(), tick()) end)
+  M.step(now)
+  every(1, function() M.step(os.time()) end)
   every(300, function() M.persist(os.time()) end)
   log.i("scheduler %s started: executor %s, time zone %s, installation %d", M.VERSION, M.EXECUTOR, state.zone, state.iid)
 end
