@@ -59,6 +59,39 @@ by however long the gateway was off. That is why a clock earlier than the app's 
 `fake-hwclock`, is not trusted. For gateways that may restart without internet, an RTC (the Raspberry Pi 5's own with
 its battery, or a DS3231 module on older models) or an NTP server on the local network makes the time known at once.
 
+### In Docker
+
+The Docker edge client (`ghcr.io/iotopen/edge-client`) runs the app in a container, and a container does not run
+systemd: **the host's NTP flag (`/run/systemd/timesync/`) is never seen there**. `/sys/class/rtc` is the host's,
+read-only. What the app can trust then depends on where the container runs:
+
+| Host | What the app sees | Result |
+|---|---|---|
+| A virtual machine (e.g. Proxmox, VMware), its host synced with NTP | the emulated CMOS clock (`rtc0`, `hctosys` = 1) | trusted at start (*Tiden kommer från gatewayens klocka (RTC)*), then *har gått jämnt*: works as it is |
+| A computer with a battery-backed RTC (a Raspberry Pi 5 with its battery, a PC) | the RTC | works as it is |
+| A computer without RTC (a Raspberry Pi 4 or older without an RTC module) | neither NTP nor RTC | **paused for good**, see below |
+
+Without an RTC, either let the container see the NTP flag, by adding to the edge client's container (Docker
+`-v`, or `volumes:` in Compose):
+
+```
+-v /run/systemd/timesync:/run/systemd/timesync:ro
+```
+
+(the host must use systemd-timesyncd; with chrony there is no such flag), or set *När klockan går att lita på* to
+*Alltid, om klockan är ställd*: then a clock that has not been set (before 2026) still pauses, but one set wrongly by
+`fake-hwclock` after a restart without internet does not.
+
+To see what the app sees, run inside the edge client's container (its name is `iotopen-edge-<installation id>` when
+it is run by App Management):
+
+```
+docker exec iotopen-edge-<installation id> sh -c 'ls -l /run/systemd/timesync/ /sys/class/rtc/ 2>&1; cat /sys/class/rtc/rtc0/hctosys 2>&1; date -u'
+```
+
+and `timedatectl status` on the host. *Gatewayens tid* in the dashboard's schedule widget shows the app's own view:
+its clock, how far it is from yours, and why it trusts it.
+
 ## Status
 
 The app creates one function, *Schemaläggare* (type `scheduler_status`, topic `obj/automateit/scheduler/status`),
